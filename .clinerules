@@ -1,0 +1,8 @@
+You are building DeepSeek Writing Studio (DWS), a fork of Writingway 2.
+Tech stack: React 18 + TypeScript + Vite, Dexie, Zustand, Vitest, Playwright, MSW.
+AI backend: DeepSeek API only - deepseek-flash (default), deepseek-v4-pro.
+Never modify legacy Writingway source outside frontend/ unless a phase explicitly requires it.
+Always write tests for new logic. Run `npm run typecheck` before declaring a step complete.
+Never put API keys in source files. Use .env.
+Legacy model aliases deepseek-chat and deepseek-reasoner are FORBIDDEN - use canonical IDs only.
+Do not introduce Tauri, Electron, or any desktop packaging dependency.

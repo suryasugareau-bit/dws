@@ -27,8 +27,14 @@ Projects/
 # Ignore Windows/Mac system files
 .DS_Store
 Thumbs.db
-*.bak"
+*.bak
 
 # Ignore pyinstaller directories
 build
 dist
+# DeepSeek Writing Studio — secrets
+.env
+
+# Node / build artifacts
+node_modules/
+dist/
