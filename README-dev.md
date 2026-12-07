@@ -48,6 +48,7 @@ dws/
 ├── requirements.txt         # Legacy Python dependencies
 ├── pyproject.toml           # Python 3.11 pin + ruff/mypy/pyright config (dev tools only)
 ├── scripts/verify-env.sh    # Node 20+ / npm 10+ / Git 2+ / Python 3.10+ preflight check
+├── frontend/                # DWS React + TS + Vite SPA (Phase 1+) — additive, not a replacement
 └── .env                     # DeepSeek credentials — never committed (see .env.example)
 ```
 
@@ -111,6 +112,9 @@ cd /path/to/dws
 ```
 
 Exit code `0` = all good; `FAIL:` lines name the offending tool.
+
+> Vite 8 (the frontend's bundler) needs Node **20.19+ or 22.12+**; the verified `v24.23.0` is well
+> clear of that floor.
 
 ### 3.5 Git on this machine is below the minimum
 
@@ -202,6 +206,124 @@ Running main.py...
 
 If `PyQt5` or `pyttsx3` is missing, `main.py` shows a "Missing Dependencies" dialog (Tkinter) and
 exits with code 1 — see §5.2.
+
+---
+
+### 4.4 Running the DWS frontend alongside the legacy app (Phase 1)
+
+`frontend/` is a standalone React + TypeScript + Vite single-page app. It is **additive**: the PyQt5
+desktop app from §4 keeps working exactly as before. The two share no runtime state — there is no
+Python web server behind the frontend, so the SPA talks to DeepSeek directly (Phase 2+).
+
+```bash
+# Terminal 1 — legacy desktop app (unchanged)
+cd /path/to/dws
+./start.sh
+
+# Terminal 2 — DWS web frontend
+cd /path/to/dws/frontend
+npm install            # first run only (Node 20.19+ / 22.12+)
+npm run dev            # Vite dev server → http://localhost:5173
+```
+
+Frontend scripts (all run from `frontend/`):
+
+| Command | What it does |
+| --- | --- |
+| `npm run dev` | Dev server on port **5173** (`server.port` in `vite.config.ts`) |
+| `npm run build` | `tsc -b` over all project references, then `vite build` → `frontend/dist/` |
+| `npm run preview` | Serves the built `dist/` bundle |
+| `npm run typecheck` | `tsc -b` only — the gate required before a frontend step is "done" |
+| `npm test` | Vitest, single run (`vitest run`) |
+| `npm run test:watch` | Vitest in watch mode |
+| `npm run lint` | Oxlint (the template's linter) |
+
+Toolchain actually installed (verified 2026-12-07):
+
+| Layer | Packages |
+| --- | --- |
+| App | `react@18.3.1`, `react-dom@18.3.1`, `react-router-dom@7.18.7`, `dexie@4.4.7`, `zod@4.6.7`, `zustand@5.1.0`, `@tanstack/react-query@5.108.6` |
+| Build | `vite@8.4.1`, `@vitejs/plugin-react@6.3.1`, `typescript@7.0.2`, `oxlint@1.97.0` |
+| Test | `vitest@5.1.2`, `@testing-library/react@16.3.3`, `@testing-library/jest-dom@8.0.0`, `jsdom@31.0.1`, `happy-dom@21.0.4`, `msw@3.0.9`, `fake-indexeddb@6.2.9` |
+
+Test harness facts:
+
+- The Vitest config lives **inside** `vite.config.ts` (there is no separate `vitest.config.ts`):
+  `environment: 'jsdom'`, `globals: true`, `setupFiles: ['./src/test/setup.ts']`,
+  `include: ['src/**/*.{test,spec}.{ts,tsx}']`.
+- `src/test/setup.ts` loads `@testing-library/jest-dom/vitest` and `fake-indexeddb/auto`, so Dexie code
+  can be unit-tested without a browser. `fake-indexeddb` is a required dev dependency — removing it
+  breaks every test run.
+- `@` resolves to `frontend/src` through `resolve.alias` (`vite.config.ts`) and `paths`
+  (`tsconfig.app.json`). Change both together: `src/App.test.tsx` deliberately imports `@/App`, so any
+  drift between the two breaks the suite. TypeScript 7 removed `baseUrl`, so `paths` is declared
+  without it.
+- Placeholder folders that are still empty (`src/test/mocks`) are kept in git via a `.gitkeep` file.
+  `src/config/`, `src/components/provider-settings/`, `src/data/` and `src/pages/provider-test/` hold
+  real code now, so they have none.
+
+Rules that apply to every frontend change:
+
+- DeepSeek credentials stay in the root `.env` — never hard-code a key under `frontend/src`.
+- Model IDs are `deepseek-flash` (default) and `deepseek-v4-pro`; `deepseek-chat` /
+  `deepseek-reasoner` are forbidden.
+- All DeepSeek traffic goes through `src/ai/deepseek-client.ts`: 120 000 ms timeout + caller
+  `AbortSignal` for `complete()` / `completeJson<T>()`, responses validated by
+  `DeepSeekResponseSchema`, failures raised as the typed classes in `src/ai/errors.ts`, and
+  `reasoning_content` kept separate from `content`.
+- Streaming goes through `stream()` + `consumeSseStream()` in the same module: `stream: true` with
+  `stream_options: { include_usage: true }`, every `data:` chunk validated by
+  `DeepSeekStreamChunkSchema`, per-channel `onReasoningDelta` / `onContentDelta` dispatch, and exactly
+  one terminal callback — a malformed chunk, dropped connection or abort resolves with the partial
+  `StreamResult` and never throws. Never parse SSE by hand in a component; a mid-stream failure calls
+  `onError` once and stops reading.
+- Retries are `withRetry<T>()` in `src/ai/retry.ts`: 3 attempts, 500 ms base delay doubling to an
+  8 000 ms cap, symmetric jitter, and only errors whose class is `retryable` (429, 500, 503, timeout,
+  network). `complete()` / `completeJson<T>()` retry by default — opt out with `retry: false`, tune
+  with a `RetryOptions` object. A `Retry-After` header is honoured exactly; `stream()` never retries.
+  Every `throw` must be a `DeepSeekError` subclass from `src/ai/errors.ts` — never `throw new Error(...)`.
+- Money is never hard-coded outside `src/config/deepseek-pricing.ts`: `estimateCost(usage, model)`
+  from `src/ai/cost.ts` is the only pricing entry point, it returns a fully populated `CostBreakdown`
+  (cache hits and misses priced separately, zeros when `usage` is missing), and `SessionUsageTracker`
+  in `src/ai/session-tracker.ts` is the only place per-session totals are accumulated. Token ceilings
+  come from `MODEL_LIMITS` in `src/ai/prompt/model-limits.ts` — use `clampMaxTokens()`; never assume a
+  window size at a call site.
+- Routing is `react-router-dom` 7, declarative only (no data router, no loaders). Add a route to the
+  table in `src/App.tsx`; `main.tsx` mounts `BrowserRouter`, and component tests wrap the tree in a
+  `MemoryRouter` — never call `window.history.pushState` by hand or read `window.location`.
+- Provider settings go through `src/components/provider-settings/`: `ProviderConfigSchema` (Zod) is the
+  only accepted shape, `loadProviderConfig()` / `saveProviderConfig()` in `provider-config.storage.ts`
+  are the only storage entry points (one versioned `localStorage` record, `dws.provider-config.v1`,
+  never throwing, defaults on anything malformed), and `useProviderConfig()` is the only place the draft
+  is held. Never touch `localStorage` directly from a component.
+- The API key must never be logged, printed or put in an error message: use `redactApiKey()` /
+  `describeProviderConfig()` from `provider-config.types.ts` (last four characters only) when debug
+  output needs to mention a key, and `maskApiKey()` (`sk-…last4`) when a screen has to show *which*
+  key is loaded. The key input stays `type="password"` until the user reveals it.
+- `/dev/provider-test` is the manual lab for the AI layer (`src/pages/provider-test/`): config check,
+  non-streaming, streaming panes, abort, error simulations, session summary, model switch. It renders
+  only in a development build (the page redirects to `/` when `import.meta.env.DEV` is false), writes
+  nothing, and its simulations fake the *transport* (`createSimulatedFetch()`) so the real client
+  still produces the real typed errors. Run a real-key pass with the seven-row checklist in
+  `PHASE_1_MANUAL_QA.md` after any change to `src/ai/`, and keep the four gates
+  (`npm run typecheck`, `npm run lint`, `npx vitest run`, `npm run build`) green — the ten checks in
+  `PHASE_1_EXIT_REPORT.md` are exactly those gates plus the `.clinerules` hygiene greps, so the same
+  report is the Phase 1 exit definition.
+- IndexedDB goes through `src/data/` and nowhere else: `db.ts` owns the `dws` database (name, version,
+  tables) and `project-ai-settings.ts` owns the record contract plus its accessors. Never construct a
+  `Dexie` instance in a component, and never query a store the schema does not declare. The persisted
+  shape is documented in `DATA_MODEL.md` — change the code and that file in the same commit, and bump
+  `DATABASE_VERSION` with an `.upgrade()` instead of reinterpreting an existing store in place.
+- A per-project AI override is exactly `{ projectId, model, temperature, maxTokens, updatedAt }`;
+  `pickProjectAiOverrides()` is the only sanctioned projection of a full config onto it. The API key
+  and the base URL stay in the global `localStorage` record — never copy a key into IndexedDB, a test
+  fixture or a log line.
+- The model `<select>` is generated from `PROVIDER_MODEL_OPTIONS` (built from `CANONICAL_MODEL_IDS`);
+  never hand-write `<option value="deepseek-…">`, and never offer a third model.
+- MSW v3 renamed `onUnhandledRequest` to `onUnhandledFrame` — write `server.listen({ onUnhandledFrame: 'error' })`.
+- No Tauri / Electron / desktop packaging dependency.
+- `frontend/node_modules/`, `frontend/dist/` and `frontend/coverage/` are git-ignored (root
+  `.gitignore` plus the generated `frontend/.gitignore`).
 
 ---
 

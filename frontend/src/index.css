@@ -1,0 +1,210 @@
+:root {
+  font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  padding: 2rem;
+}
+
+.app-shell {
+  max-width: 40rem;
+  margin: 0 auto;
+}
+
+.app-shell__header h1 {
+  margin-bottom: 0.25rem;
+}
+
+.app-shell__nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin-bottom: 2rem;
+}
+
+/* Provider settings (Phase 1) */
+
+.provider-settings__form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.provider-settings__field,
+.api-key-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.api-key-field__row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.api-key-field__row input {
+  flex: 1;
+}
+
+.api-key-field__warning,
+.provider-settings__hint,
+.provider-settings__dev-note,
+.provider-test__hint {
+  margin: 0;
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+
+.provider-settings__error,
+.api-key-field__error,
+.test-connection__error,
+.provider-test__error {
+  margin: 0;
+  color: #c0392b;
+  font-size: 0.9rem;
+}
+
+.provider-settings__warnings {
+  margin: 0;
+  padding-left: 1.25rem;
+  font-size: 0.9rem;
+}
+
+.provider-settings__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+}
+
+.provider-settings__status,
+.test-connection__result {
+  font-size: 0.9rem;
+  opacity: 0.85;
+}
+
+.provider-settings__project {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.75rem;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 0.5rem;
+}
+
+.provider-settings__project-status {
+  margin: 0;
+  font-size: 0.9rem;
+  opacity: 0.85;
+}
+
+/* Provider test harness (Phase 1, dev only) */
+
+.provider-test__section {
+  margin-bottom: 2rem;
+}
+
+.provider-test__config,
+.provider-test__usage {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 1rem;
+  margin: 0.5rem 0;
+}
+
+.provider-test__config dd,
+.provider-test__usage dd {
+  margin: 0;
+}
+
+.provider-test__prompt,
+.provider-test__cost,
+.provider-test__abort-readout,
+.provider-test__simulation-note,
+.provider-test__summary {
+  margin: 0.5rem 0;
+}
+
+.provider-test__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.provider-test__readout h3,
+.provider-test__pane h3,
+.provider-test__abort h3 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 0.9rem;
+}
+
+.provider-test__text {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 0.5rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Section 3: reasoning on the left (grey mono), answer on the right (serif). */
+
+.provider-test__panes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+  gap: 1rem;
+  margin: 1rem 0;
+}
+
+.provider-test__pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 9rem;
+  padding: 0.5rem 0.75rem 0.75rem;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 0.5rem;
+}
+
+.provider-test__pane-body {
+  flex: 1;
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.provider-test__pane--reasoning .provider-test__pane-body {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85rem;
+  color: #8a8a8a;
+}
+
+.provider-test__pane--content .provider-test__pane-body {
+  font-family: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+  font-size: 1rem;
+}
+
+.provider-test__abort {
+  margin-top: 1rem;
+}
+
+.provider-test__model {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  margin: 0.5rem 0;
+  padding: 0.75rem;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 0.5rem;
+}
+
+.provider-test__model-option {
+  display: inline-flex;
+  gap: 0.35rem;
+  align-items: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}

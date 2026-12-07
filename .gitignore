@@ -38,3 +38,8 @@ dist
 # Node / build artifacts
 node_modules/
 dist/
+
+# DWS frontend (Phase 1) — belt and braces on top of frontend/.gitignore
+frontend/node_modules/
+frontend/dist/
+frontend/coverage/

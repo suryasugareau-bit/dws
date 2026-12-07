@@ -49,6 +49,9 @@ dws/
 ├── BASELINE_RUN.md                  Phase 0 smoke-run record
 ├── DEEPSEEK_CONNECTIVITY_TEST.md    Phase 0 provider connectivity procedure
 ├── ARCHITECTURE.md                  this file
+├── DATA_MODEL.md                    Phase 1 persisted schema: IndexedDB `dws` + the provider-config record
+├── PHASE_1_MANUAL_QA.md             Phase 1 manual acceptance run for `/dev/provider-test` (7 rows)
+├── PHASE_1_EXIT_REPORT.md           Phase 1 exit verification: 10 machine checks, all PASS
 ├── .github/
 │   ├── assets/
 │   ├── parameters/setup-macports-arm64.yaml      MacPorts packages for CI (portaudio)
@@ -64,6 +67,7 @@ dws/
 │   └── logo.png
 ├── compendium/                                   characters / locations / lore + AI dialog
 ├── exporter/                                     DOCX / PDF / HTML export
+├── frontend/                                     Phase 1 React 18 + TS + Vite SPA (port 5173, additive)
 ├── muse/                                         prompt library: assembly, storage, panel
 ├── project_window/                               project editor: tree, scene editor, summaries
 ├── pyinstaller/
@@ -78,7 +82,8 @@ dws/
 ```
 
 Excluded from the tree and from every count in this document: `venv/`, `__pycache__/`, `.git/`,
-`node_modules/`, `build/`, `dist/`.
+`node_modules/` (including `frontend/node_modules/`), `build/`, `dist/` (including `frontend/dist/`)
+and `frontend/coverage/`.
 
 ---
 
@@ -96,6 +101,17 @@ into prompts as context, so the manager's data shape is effectively a public con
 numbering (`HeadingFormatter`, `HeadingFormat`, `NumberingUtility`), `heading_style_editor.py` edits
 those styles visually, and `export_settings_manager.py` (Qt-free) persists them as JSON. The
 numbering model is shared by every export target, so changing it changes all exported documents.
+
+**`frontend/`** — **Phase 1 only, additive.** A React 18 + TypeScript + Vite single-page app that
+runs beside the PyQt GUI and touches none of the Python modules above. Contains `src/ai/` (DeepSeek
+client + its tests), `src/components/provider-settings/`, `src/config/`, `src/data/` (Dexie schema),
+`src/pages/provider-test/` and `src/test/` (`setup.ts`, MSW handlers). Config lives in
+`vite.config.ts` (alias `@` → `src`, Vitest inside the same file), `tsconfig.app.json` (mirrors the
+alias) and `package.json` (scripts: `dev`, `build`, `typecheck`, `test`, `test:watch`, `lint`). Phase 1 steps
+1.1–1.12 have landed — the DeepSeek client (`complete` / `completeJson` / `stream`), the typed error
+hierarchy with retry, cost and session accounting, routing plus the provider settings screen, and the
+`dws` IndexedDB schema (`DATA_MODEL.md`) — but the provider settings screen is still the only
+product-visible surface (§6).
 
 **`muse/`** — the prompt library and the "generate" path. `prompt_handler.py` (Qt-free) exposes
 `assemble_final_prompt`, `preview_final_prompt` and `send_final_prompt`, the funnel every
@@ -199,7 +215,7 @@ DeepSeek directly from the Qt process (see §3.2).
 
 | File | Status |
 | --- | --- |
-| — | **None exist.** Zero matches for `indexedDB`, `idb`, or any browser-storage API in the repository. Phase 1 creates `frontend/src/db/` (Dexie schema, version migrations, typed repositories) as the source of truth. |
+| — | **None existed** before Phase 1: zero matches for `indexedDB`, `idb`, or any browser-storage API in the legacy tree. Phase 1 created `frontend/src/data/db.ts` — database `dws`, `DATABASE_VERSION = 1`, store `projectAiSettings` keyed by `projectId` — plus `project-ai-settings.ts` (the record contract and its accessors). `DATA_MODEL.md` is the schema document; the legacy JSON stores below stay authoritative for the PyQt app and are not rewritten. |
 | Today's equivalent (must stay readable) | `settings.json` (settings + provider keys), `Projects/*.json` + `Projects/<project>/` (hierarchy, scene content, autosaves), `Projects/conversations.json` (Workshop Chat history), `Projects/prompts.json` + `prompts.bak.json` (prompt library), `Projects/projects.json` (registry). |
 
 ### 3.5 Other files that matter
@@ -248,7 +264,7 @@ moved, reformatted, or given a new schema during Phase 0:
    `setup_writingway.sh` / `.bat`. There is no server among them; the GUI *is* the launcher. Phase 1
    adds the dev/static server as **new** files (§0) and does not convert these.
 2. **IndexedDB schema files** — *none exist yet*, so the rule is "do not pre-create them in Phase 0".
-   Phase 1 owns `frontend/src/db/`. Equally off-limits is any change to the **on-disk JSON shapes**
+   Phase 1 owns `frontend/src/data/`. Equally off-limits is any change to the **on-disk JSON shapes**
    that IndexedDB will later migrate: `settings.json` (`llm_configs`, `active_llm_config`),
    `Projects/projects.json`, `Projects/project_settings.json`, `Projects/prompts.json`,
    `Projects/conversations.json`, project hierarchy files, and autosave filenames.
@@ -266,9 +282,9 @@ to `settings.json` or `.env` (configure DeepSeek through the GUI, per `DEEPSEEK_
 
 ## 6. Frontend stack: what it is now, and what Phase 1 adds alongside it
 
-**Now (legacy, Phase 0):** the frontend is **Python + PyQt5**, not JavaScript/HTML. 87 of the 113
-tracked Python files import `PyQt5`; there are zero `.js` / `.mjs` / `.jsx` / `.ts` / `.tsx` / `.css`
-files, no bundler, no `package.json`, and no `frontend/` directory. Dialogs and windows are built
+**Now (legacy, Phase 0 baseline):** the frontend is **Python + PyQt5**, not JavaScript/HTML. 87 of the
+113 tracked Python files import `PyQt5`. Outside the Phase 1 `frontend/` app there are zero `.js` /
+`.mjs` / `.jsx` / `.ts` / `.tsx` / `.css` files and no bundler. Dialogs and windows are built
 imperatively in Python; the only styling layer is `settings/theme_manager.py` (Qt stylesheets) plus
 `assets/backgrounds/`.
 
@@ -286,6 +302,160 @@ state, Vitest + Playwright + MSW for tests, and a DeepSeek-only client (`deepsee
 `deepseek-v4-pro`) with streaming and `reasoning_content` capture. The Python side is retained for
 static serving and an optional key proxy. Tauri/Electron are explicitly out of scope — the target is
 browser-first/PWA on macOS Monterey with Chrome 150.
+
+**Phase 1 scaffold, as landed (2026-12-07):** `frontend/` holds React 18.3 + TypeScript 7 + Vite 8,
+with Dexie 4, Zod 4, Zustand 5 and TanStack Query 5 as runtime dependencies; tests run on Vitest 5
+(jsdom) with Testing Library, MSW and `fake-indexeddb`; the dev server listens on port 5173 and `@`
+aliases `frontend/src`. Operational detail lives in `README-dev.md` §4.4.
+
+**AI layer contract (first module, 2026-12-07):** `frontend/src/ai/types.ts` pins the DeepSeek Chat
+Completions wire format in one place — `CANONICAL_MODEL_IDS` (`deepseek-flash`, `deepseek-v4-pro`
+only, so a retired alias is neither representable in TypeScript nor accepted at runtime), the
+`messages` entry with its optional `reasoning_content` passback field, the `thinking` switch, and the
+`stream_options.include_usage` mapping. Streaming is validated per `data:` chunk by
+`DeepSeekStreamChunkSchema`, deltas are delivered through separate `onReasoningDelta` /
+`onContentDelta` callbacks, and a finished stream resolves to `StreamResult { reasoning, content }` —
+two strings, never one merged blob. `reasoning_content` is echoed back on the assistant turn because
+Phase 11 (multi-turn, continuous reasoning) depends on that passback.
+
+**Non-streaming client (Step 1.7):** `frontend/src/ai/deepseek-client.ts` implements that contract for
+requests: `complete()` and `completeJson<T>()` post to `${baseUrl}/chat/completions` (trailing slash
+stripped, bearer auth), map camelCase options to the wire names (`streamOptions` → `stream_options`,
+`maxTokens` → `max_tokens`, `topP` → `top_p`), bound every call with a 120 000 ms timeout bridged to
+the caller's `AbortSignal`, validate each body against `DeepSeekResponseSchema`, and attach a
+`CostBreakdown` priced by `frontend/src/ai/cost.ts`. Failures are the typed classes in
+`frontend/src/ai/errors.ts` — HTTP 401/403 and a blank key both surface as `DeepSeekAuthError`
+before any network call, malformed or shape-invalid bodies as `DeepSeekValidationError`, elapsed
+timeouts as `DeepSeekTimeoutError`. `stream: true` throws `DeepSeekConfigError`: streaming is a
+separate call path, not a flag.
+
+**Streaming client (Phase 1.4):** `stream()` lives in the same module and reuses the transport, the
+typed errors and `StreamCallbacks`. It always sends `stream: true` with
+`stream_options: { include_usage: true }` and drains the body through the exported, dependency-free
+`consumeSseStream()`: `TextDecoder.decode(…, { stream: true })` (flushed at EOF) reassembles a
+multi-byte UTF-8 character split across chunks, partial lines stay buffered until their `\n`, a blank
+line closes an event, `data: [DONE]` ends the stream, and `:` comments / `event:` / `id:` / `retry:`
+fields are ignored. Every `data:` payload is validated by `DeepSeekStreamChunkSchema` before use;
+`delta.reasoning_content` and `delta.content` are appended to two separate accumulators and fanned
+out to `onReasoningDelta` / `onContentDelta` (non-empty fragments only), the usage chunk goes to
+`onUsage` and onto `result.usage`. The terminal contract is exactly one of `onError` **or** the done
+callback: a malformed chunk, a dropped connection or a caller abort resolves with the partial
+`StreamResult` instead of throwing (abort is a normal stop, not an error), while setup failures —
+blank key, HTTP 401/403, connection refused before the first chunk — still throw. Streaming has no
+total timeout, because a long reasoning trace is legitimate; the caller's `AbortSignal` is the
+bound.
+
+**Error taxonomy & retry (Step 1.9):** `frontend/src/ai/errors.ts` gives every failure its own class
+under `DeepSeekError`, carrying two orthogonal facts: *what happened* (`DeepSeekAuthError` 401/403,
+`DeepSeekBalanceError` 402, `DeepSeekBadRequestError` 400/422, `DeepSeekRateLimitError` 429,
+`DeepSeekServerError` 500, `DeepSeekOverloadedError` 503, `DeepSeekUnknownError` otherwise, plus
+`DeepSeekTimeoutError`, `DeepSeekNetworkError`, `DeepSeekAbortError`, `DeepSeekConfigError`,
+`DeepSeekValidationError`) and *what to do about it* (`retryable`, `retryAfterMs`).
+`errorFromResponse(status, body, headers)` owns the status→class table and the `Retry-After`
+extraction (delta-seconds or HTTP-date, on the 429 bucket only); `normalizeError(err)` classifies
+anything thrown by name/code/message as timeout, network or abort and passes typed errors through
+untouched. Only the transient buckets are `retryable` (429, 500, 503, timeout, network) — a blank key,
+a bad request or a schema mismatch would fail identically forever. `frontend/src/ai/retry.ts` provides
+`withRetry<T>(fn, opts)` — 3 attempts, 500 ms base delay doubling to an 8000 ms cap, symmetric jitter,
+abort-aware sleep that rejects the moment the signal fires — and `complete()` / `completeJson()`
+use it by default (opt out with `retry: false`, override with a `RetryOptions` object). A
+server-mandated `Retry-After` is honoured exactly, unjittered and uncapped, because ignoring it would
+just earn another 429. `stream()` never retries: once tokens are on the wire, replaying the request
+would duplicate them.
+
+**Cost, sessions and limits (Step 1.10):** rates live in exactly one place,
+`frontend/src/config/deepseek-pricing.ts` — `DEEPSEEK_PRICING` is keyed by `CanonicalModelId` and each
+entry carries `inputCacheHit`, `inputCacheMiss`, `output` (USD per 1M tokens) plus the `asOf` date and
+`source` URL it was read from, because a stale table silently mis-reports spend. `cost.ts` does only
+arithmetic: `estimateCost(usage, model)` splits `prompt_tokens` into the two priced buckets
+(`prompt_cache_miss_tokens` is derived when the API omits it), prices completion tokens at the output
+rate, rounds to nano-USD, and returns a `CostBreakdown` that is always fully populated — a response
+without `usage` prices as zeros rather than `undefined`, so no caller guards `totalUsd`. The client
+attaches that record to `DeepSeekResponse` (and therefore to every `DeepSeekCompletion`) and to a
+`StreamResult` as soon as the terminal usage chunk arrives; a stream that aborts before it has no
+`cost`, since a zero would claim the call was free. `frontend/src/ai/session-tracker.ts` aggregates a
+chat session: `record(model, usage)` / `recordResult(result)` append a turn and `totals` returns token
+counts per bucket, `costUsd` and a `byModel` map with both models always present. Context ceilings live
+in `frontend/src/ai/prompt/model-limits.ts` (`MODEL_LIMITS`: 1 048 576 context / 393 216 max output for
+both tiers) with `clampMaxTokens()` / `fitsInContext()` helpers, so prompt assembly asks the table
+instead of hard-coding a number that a future tier would invalidate.
+
+**Routing & provider settings (Step 1.11):** `frontend/src/App.tsx` owns the route table —
+`/` (`pages/home/HomePage.tsx`, placeholder), `/settings/provider`
+(`components/provider-settings/ProviderSettingsPage.tsx`), `/dev/provider-test`
+(`pages/provider-test/ProviderTestPage.tsx`, a dev-only harness) and a `*` not-found fallback —
+while
+`main.tsx` mounts `BrowserRouter`. Tests render `<App />` inside a `MemoryRouter`, so a route can be
+asserted without touching the history API. `react-router-dom@7.18.7` is the only routing dependency
+and only its declarative API is used (no data router, no loaders): the target is a single-page editor,
+not a server-rendered site, and a client-side loader would put an `await` between the user and the
+editor.
+
+The settings screen is four layers, so no layer can do another's job. `provider-config.types.ts`
+holds `ProviderConfigSchema` (Zod) — `apiKey`, `baseUrl`, `model`, `temperature`, `maxTokens` — with
+`model` narrowed to `CanonicalModelId`, which makes a legacy alias unrepresentable *and* rejected at
+parse time; `validateProviderConfig()` returns per-field messages for the form plus non-blocking
+warnings, and a blank key is a warning, not an error, because "not configured yet" is a real state
+(the client is what refuses to send). `provider-config.storage.ts` persists exactly one versioned
+`localStorage` record (`dws.provider-config.v1`); it never throws — blocked storage, quota errors, a
+hand-edited record and non-JSON all degrade to `DEFAULT_PROVIDER_CONFIG` after `ProviderConfigSchema`
+rejects them — and it returns the sanitized value (trimmed, `maxTokens` clamped by `clampMaxTokens()`)
+so the UI shows what was really written. `useProviderConfig.ts` keeps the draft, the persisted snapshot
+and the last save attempt apart, so `isDirty` is exact, typing clears only that field's error, and
+nothing is written until `save()` / `clearApiKey()`. `ProviderSettingsForm.tsx` is controlled and
+storage-blind; its model `<select>` is generated from `PROVIDER_MODEL_OPTIONS` (derived from
+`CANONICAL_MODEL_IDS`), so there is no literal `deepseek-chat` in the UI to regress to, and the form is
+`noValidate` so the app's own `aria-invalid` + `role="alert"` messages appear instead of a native
+tooltip.
+
+Two secrets rules hold everywhere. The key is masked behind `type="password"` until the user reveals
+it, and it must never be logged: `redactApiKey()` / `describeProviderConfig()` in
+`provider-config.types.ts` are the only sanctioned shapes for a key in debug output (`••••1a2b`),
+with `maskApiKey()` (`sk-…1a2b`) as the display form the dev harness uses, and a
+test spies on the whole `console` to prove the settings screen writes nothing. `TestConnectionButton`
+is the one real request the UI makes before Phase 2: `complete()` with a
+`Respond with exactly: OK` prompt, `maxTokens: 4`, `temperature: 0` and `retry: false` — a probe
+measures one attempt, and the retry layer would turn a dead endpoint into "connected after 7 s" — then
+reports latency, the answering model and `cost.totalUsd` (so the estimate in `cost.ts` can be checked
+against a real bill). Failures render the typed error's `name` + `message`, which never contain the key.
+
+**Persistence & the data model (Step 1.12):** `frontend/src/data/db.ts` declares the one IndexedDB
+database — `dws`, `DATABASE_VERSION = 1`, store `projectAiSettings` keyed by `projectId` — through a
+`createDwsDatabase(name)` factory: production imports the single `db` instance, every data test builds
+its own isolated one, which is why the table is a typed `Dexie & { … }` alias rather than a
+subclass. `frontend/src/data/project-ai-settings.ts` owns the record contract and its accessors.
+`ProjectAiSettingsSchema` (Zod) narrows `model` to `CanonicalModelId`, `temperature` to 0–2,
+`maxTokens` to an integer ≥ 1 and `updatedAt` to epoch milliseconds;
+`getProjectAiSettings()` resolves to `null` for an unknown **and** for an invalid row, so the UI falls
+back to the global config instead of throwing; `saveProjectAiSettings()` upserts on `projectId`
+(`put()` on a non-auto primary key — re-saving a project updates one row rather than appending a
+second), clamps `maxTokens` through `clampMaxTokens()` and stamps `updatedAt` itself, so callers
+cannot fake a timestamp; `clearProjectAiSettings()` and `listProjectAiSettings()` complete the
+surface. Only three fields are project-scoped — `pickProjectAiOverrides()` copies exactly `model`,
+`temperature` and `maxTokens` — because the API key and the base URL stay global: a credential
+belongs to the browser profile, not to a story, and one endpoint per install means a proxy cannot be
+swapped per project. Precedence is **project row → global config → defaults**, and a missing row
+means "inherit". `ProviderSettingsForm` takes an optional `projectId` and, when it is present, writes
+the project row only **after** the global config has saved (a project may never reference settings
+that were rejected) and reports that second write on its own status line, so a failed project write
+cannot be mistaken for a failed config save. `DATA_MODEL.md` is the human-readable mirror of this
+schema — code and document change together.
+
+**The dev harness (Step 1.13):** `/dev/provider-test` (`pages/provider-test/ProviderTestPage.tsx`
+plus `harness.ts`) is the raw lab: config check with the key masked to `sk-…last4`
+(`maskApiKey()`), a non-streaming `complete()` showing `content` / `reasoning_content` / `usage` /
+cost, a streaming run whose two panes update live as the deltas arrive (reasoning in grey monospace,
+the answer in serif), an Abort control that reports `aborted` with the partial text intact, three
+error simulations (401, 429, abort), the `SessionUsageTracker.summary()` line and a page-local
+`deepseek-flash` ⇄ `deepseek-v4-pro` switch. Two rules keep it honest. **It is dev-only by
+construction:** the exported component redirects to `/` when `import.meta.env.DEV` is false, and
+that guard is hook-free so no harness state is ever created in a production bundle. **Simulations
+swap the transport, not the client:** `createSimulatedFetch()` answers with a DeepSeek-shaped error
+body (plus `Retry-After` for 429) and the *real* client maps it, so the class, `retryable` and
+`retryAfterMs` a tester sees are the production ones — `harness.test.ts` asserts exactly that
+through `createHarnessClient()`. Simulated calls are never recorded in the tracker (they spent
+nothing), and the page writes nothing: no settings change, no IndexedDB row. `PHASE_1_MANUAL_QA.md`
+holds the seven-row acceptance checklist for a real-key run.
 
 Implication for this map: nothing in `settings/`, `project_window/`, `workshop/`, `muse/`,
 `compendium/`, `exporter/` or `util/` gets deleted in Phase 1. Anything the React app needs must be
@@ -384,8 +554,8 @@ Everything else (line numbers, class/function names, `DEFAULT_SETTINGS`, provide
 
 ## Appendix B — maintenance notes
 
-* Update §1 whenever a top-level directory or a root script is added; Phase 1 will add `frontend/`
-  and a server entry point — extend §0's table rather than rewriting it.
+* Update §1 whenever a top-level directory or a root script is added; `frontend/` arrived in Phase 1
+  and a server entry point is still pending — extend §0's table rather than rewriting it.
 * Update §7 only when a module's Qt dependency changes; the bucket of a file is decided by
   `grep -l PyQt5 <file>`, so re-running step 4 above is enough to re-derive it.
 * Line numbers in §3 and §4 were correct at `2026-12-07`; treat them as hints, not contracts — class
