@@ -11,22 +11,22 @@
 
 ## Current Phase
 - Phase: 0 - Foundation & Environment Setup
-- Status: IN PROGRESS
+- Status: COMPLETE
 - Branch: phase-0-foundation
 
 ## Completed Phases
 - (none yet)
 
 ## Phase 0 Deliverables
-- [ ] Forked repo with phase-0-foundation branch and v0.0.0-baseline tag
-- [ ] README-dev.md
-- [ ] scripts/verify-env.sh
-- [ ] .env.example + .gitignore
-- [ ] .clinerules
-- [ ] BASELINE_RUN.md
-- [ ] DEEPSEEK_CONNECTIVITY_TEST.md
-- [ ] ARCHITECTURE.md
-- [ ] AI_CONTEXT.md (this file)
+- [X] Forked repo with phase-0-foundation branch and v0.0.0-baseline tag
+- [X] README-dev.md
+- [X] scripts/verify-env.sh
+- [X] .env.example + .gitignore
+- [X] .clinerules
+- [X] BASELINE_RUN.md
+- [X] DEEPSEEK_CONNECTIVITY_TEST.md
+- [X] ARCHITECTURE.md
+- [X] AI_CONTEXT.md (this file)
 
 ## Do Not Touch (Phase 0)
 - Python launcher/server files
