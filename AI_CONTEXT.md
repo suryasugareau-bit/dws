@@ -10,9 +10,10 @@
 - Target platform: macOS Monterey (12.x) with Chrome 150
 
 ## Current Phase
-- Phase: 1 - Frontend Foundation & DeepSeek Integration
-- Status: COMPLETE (exit verification 10/10 PASS - see PHASE_1_EXIT_REPORT.md)
-- Branch: phase-0-foundation (Phase 1 work landed on it; cut phase-1-deepseek before Phase 2)
+- Phase: 2 - Manuscript Data Layer (frontend)
+- Status: IN PROGRESS - data layer landed (types, Dexie v2, repositories, 89 data tests); no UI
+  consumes it yet, so `getProjectAiSettings()` still has no reader
+- Branch: cut `phase-2-manuscript` before Phase 3
 
 ## Completed Phases
 - Phase 0 - Foundation & Environment Setup (tag v0.1.0-phase0)
@@ -45,6 +46,33 @@
 - [X] 260 tests across 18 files, typecheck + lint + build green
 - [X] PHASE_1_EXIT_REPORT.md (10/10 PASS) and PHASE_1_MANUAL_QA.md (real-key checklist)
 
+## Phase 2 Deliverables (complete - PHASE_2_EXIT_REPORT.md: 7/7 PASS)
+- [X] `src/data/types.ts` - `Project`, `Chapter`, `Scene`, `CompendiumEntry` (+ `CompendiumEntryType`,
+      `InjectionPolicy`); plain interfaces, invariants documented in the module comment
+- [X] `src/data/db.ts` - `DATABASE_VERSION = 2`: `projects`, `chapters`, `scenes`, `compendium` plus
+      compound indexes; `.upgrade()` re-writes `projectAiSettings` so the v1 rows provably survive
+- [X] `src/data/repositories/` - `support.ts` (id/order/word-count normalizers), `projects.repo.ts`,
+      `chapters.repo.ts`, `scenes.repo.ts` (cascade deletes, `max(order)+1` appends, cached
+      `wordCount`, patches that cannot re-home a row)
+- [X] DATA_MODEL.md mirrored to v2 (§2 schema + upgrade, §3 manuscript rules, §9 proof table)
+- [X] `src/store/useAppStore.ts` - Zustand 5 selection store (`activeProjectId` /
+      `activeChapterId` / `activeSceneId`, `null` = nothing open), in-memory by design;
+      `dexie-react-hooks` installed so surfaces can read the stores reactively with `useLiveQuery`
+- [X] `pages/dashboard/` - the first reader of the data layer: `/` lists every project from
+      `useLiveQuery(() => listAllProjects())` in a responsive grid (title, description, `<time>`
+      last-updated), keeps loading / empty / broken as three distinct screens, and cards set
+      `activeProjectId` and link to `/project/:projectId`; `NewProjectModal.tsx` creates through
+      `createProject()` with Cancel / Escape / backdrop close and a failed-save message
+- [X] `pages/project/` - `/project/:projectId` is a real surface: `ProjectWorkspace.tsx` reads the id
+      with `useParams()`, records it in `useAppStore` (clearing a selection from another book first),
+      renders chapters + their scenes from one `useLiveQuery` in a 30% / 70% outline+editor grid, and
+      creates chapters/scenes through `chapters.repo.ts` / `scenes.repo.ts` behind `PromptDialog.tsx`;
+      clicking a scene sets `activeChapterId` + `activeSceneId`. The editor pane is still a
+      placeholder ("Editor for: …") - that is Phase 3
+- [ ] `compendium.repo.ts` - store and type exist; the repository ships with the compendium UI
+- [X] PHASE_2_EXIT_REPORT.md - 7/7 checks PASS (schema, records, repositories, store, library, workspace, gates + hygiene)
+- [ ] Phase 2 manual QA pass - the live-key checklist in PHASE_1_MANUAL_QA.md is still open
+
 ## Do Not Touch (Phase 0)
 - Python launcher/server files
 - IndexedDB schema files
@@ -55,12 +83,20 @@ deepseek-chat and deepseek-reasoner retired 2026-07-24. Use deepseek-flash and d
 
 ## Open TODOs for Phase 2
 - [ ] Run PHASE_1_MANUAL_QA.md once against a live key (wire format, SSE framing, billing figures)
-- [ ] Project switcher / project list on `/` backed by Dexie; wire `getProjectAiSettings()` in
-      (nothing reads it yet - `saveProjectAiSettings()` is reachable only from settings)
-- [ ] Zustand store for app/project state (`zustand` and `@tanstack/react-query` are installed but
-      still unused; pick one per surface rather than both)
+- [ ] Project switcher / project list on `/` backed by Dexie - **done** for list + create
+      (`pages/dashboard/`) and for opening a book (`pages/project/ProjectWorkspace.tsx`); still to
+      come: rename/delete from the card, chapter/scene rename + reorder + delete in the outline, a
+      focus trap on the two dialogs, and nothing yet reads `getProjectAiSettings()`
+      (`saveProjectAiSettings()` is reachable only from settings)
+- [ ] Zustand store for app/project state - **partly done**: `store/useAppStore.ts` holds the active
+      project/chapter/scene ids, written by the dashboard and by the workspace's scene clicks; still to
+      come, per surface, is the outline/editor store (pick one of Zustand or `@tanstack/react-query`
+      per surface rather than both; `dexie-react-hooks` is installed and is the sanctioned way to read
+      Dexie reactively)
 - [ ] Lazy-load `dexie` so the initial bundle does not pay for persistence before first query
-- [ ] Scene/editor surface: reuse Bucket A logic from ARCHITECTURE.md §7.1 (never port PyQt widgets)
+- [ ] Scene/editor surface (Phase 3): the text pane behind "Editor for: …" - autosave through
+      `updateScene()`, cached `wordCount`, and Bucket A logic from ARCHITECTURE.md §7.1 (never port
+      PyQt widgets)
 - [ ] Prompt assembly against `ai/prompt/model-limits.ts` ceilings; keep `clampMaxTokens()` the only
       place a window size is assumed
 - [ ] Re-run the four gates (`typecheck`, `lint`, `vitest run`, `build`) after every change to `src/ai/`

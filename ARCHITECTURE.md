@@ -381,15 +381,66 @@ both tiers) with `clampMaxTokens()` / `fitsInContext()` helpers, so prompt assem
 instead of hard-coding a number that a future tier would invalidate.
 
 **Routing & provider settings (Step 1.11):** `frontend/src/App.tsx` owns the route table —
-`/` (`pages/home/HomePage.tsx`, placeholder), `/settings/provider`
-(`components/provider-settings/ProviderSettingsPage.tsx`), `/dev/provider-test`
-(`pages/provider-test/ProviderTestPage.tsx`, a dev-only harness) and a `*` not-found fallback —
-while
+`/` (`pages/dashboard/DashboardPage.tsx`, the project library since Phase 2), `/project/:projectId`
+(`pages/project/ProjectWorkspace.tsx`, the writing surface since Phase 2 — outline left, open scene
+right), `/settings/provider` (`components/provider-settings/ProviderSettingsPage.tsx`),
+`/dev/provider-test` (`pages/provider-test/ProviderTestPage.tsx`, a dev-only harness) and a `*`
+not-found fallback — while
 `main.tsx` mounts `BrowserRouter`. Tests render `<App />` inside a `MemoryRouter`, so a route can be
 asserted without touching the history API. `react-router-dom@7.18.7` is the only routing dependency
 and only its declarative API is used (no data router, no loaders): the target is a single-page editor,
 not a server-rendered site, and a client-side loader would put an `await` between the user and the
 editor.
+
+**Project library (Phase 2, first reader of the data layer):** `pages/dashboard/DashboardPage.tsx`
+is the first surface that reads the manuscript stores, and it sets the pattern the rest will follow.
+The list is one `useLiveQuery(() => listAllProjects())` subscription rather than a fetch-on-mount, so
+a project created in the dialog — or written by an importer or a second tab — appears without a
+refresh and no "stale list after a write" bug exists to chase. Three states are kept distinct:
+`undefined` from `useLiveQuery` is *loading*, `[]` from the repository is *empty* ("No projects yet.
+Create your first novel!"), and a **rejection** is *broken* — `useLiveQuery` re-throws query errors
+during render, so the querier catches them and returns `{ status: 'error', message }`, because a
+writer must never be told they have no books when the truth is a blocked IndexedDB
+(`DATA_MODEL.md` §6). Cards are React Router `Link`s, not `useNavigate()` handlers: a real `href`
+keeps middle-click / open-in-new-tab / copy-link working and keyboard focus comes for free, with the
+card's whole area covered by a stretched `::after` so "click the card" needs no `div` handler and no
+hand-rolled ARIA. The click also records `setActiveProject(id)` in `store/useAppStore.ts`, which is
+what tells the editor which book to open; nothing about that selection is persisted.
+`pages/dashboard/NewProjectModal.tsx` writes only through `createProject()` (the repository stamps
+the id and the timestamps), keeps the dialog open with the typed title intact if the write fails, and
+gets its "blank form on reopen" behaviour from being unmounted while closed rather than from a
+state-clearing effect. "Last updated" is rendered inside `<time dateTime={iso}>`, so the
+machine-readable instant is pinned by tests while the visible text stays locale- and
+timezone-dependent.
+
+**Project workspace (Phase 2):** `pages/project/ProjectWorkspace.tsx` is where a book is actually
+opened, and the URL is what opens it — `/project/:projectId` is read with `useParams()` rather than
+handed over by a click handler, so a reload, a pasted link and a middle-clicked card all reach the
+same screen. One `useLiveQuery` fetches the project row, `listChaptersByProject()` and
+`listScenesByProject()` together, so an outline write from anywhere (this page, another tab, an
+importer) redraws one consistent snapshot instead of three racing subscriptions; the flat, already
+sorted `Scene[]` is bucketed by `chapterId` in the page with a `Map`, which is exactly the shape that
+sort was for, so the outline renders chapters and scenes in stored order without a single `sort()`.
+The same three states as the library are kept (`undefined` = loading, empty = "no chapters yet",
+rejection = `role="alert"` via a `catch` in the querier) plus a fourth the library cannot have: an id
+that matches no project renders "Project not found" with a link home, because a card for a book
+deleted in another tab must not look like a blank novel. The layout is a `3fr / 7fr` grid (exactly
+30% / 70%, `minmax(0, …)` so a long title wraps instead of widening the page) that collapses to one
+column under 48rem; `.app-shell:has(.workspace)` widens the shell for this route only, since a
+writing surface cannot live in the library's 40rem reading column.
+
+Selection is written from an effect keyed on the route param: `setActiveProject(key)` on arrival, and
+`clearActiveContext()` **first** when a different book was open, because the previous chapter/scene
+ids point into another tree and a stale scene id would put the wrong title in the editor (the store's
+own comment says exactly this). Clicking a scene records the chapter as well as the scene — the store
+models a path, and a scene with no chapter is a state the editor cannot use. "+ Chapter" and
+"+ Scene" create through `createChapter()` / `createScene()` behind
+`pages/project/PromptDialog.tsx`, a one-field dialog rather than `window.prompt()`: `prompt` is
+unimplemented in jsdom, blocked in embedded contexts, and cannot show why a save failed, whereas this
+dialog refuses a whitespace-only title, keeps the typed text on a rejected write and closes only when
+the promise resolves. The scene a writer just created is selected, so the Phase 3 editor opens on it.
+The right-hand pane names the open scene ("Editor for: …") and stops — the text editor, autosave and
+the AI actions are Phase 3.
 
 The settings screen is four layers, so no layer can do another's job. `provider-config.types.ts`
 holds `ProviderConfigSchema` (Zod) — `apiKey`, `baseUrl`, `model`, `temperature`, `maxTokens` — with

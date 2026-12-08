@@ -208,3 +208,344 @@ body {
   align-items: center;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
+/* Dashboard (Phase 2) — the project library at `/` */
+
+.dashboard__header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  margin-bottom: 1.5rem;
+}
+
+.dashboard__header h2 {
+  margin: 0 0 0.25rem;
+}
+
+.dashboard__intro,
+.dashboard__status,
+.dashboard__empty,
+.project-card__description,
+.project-card__meta {
+  margin: 0;
+}
+
+.dashboard__intro,
+.dashboard__status,
+.project-card__meta {
+  font-size: 0.9rem;
+  opacity: 0.75;
+}
+
+.dashboard__empty {
+  padding: 2rem 1rem;
+  border: 1px dashed rgba(127, 127, 127, 0.45);
+  border-radius: 0.5rem;
+  text-align: center;
+}
+
+.dashboard__error,
+.modal__error {
+  margin: 0;
+  color: #c0392b;
+  font-size: 0.9rem;
+}
+
+/* Two columns at 40rem, one on a phone: the grid never needs a width query. */
+.project-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.project-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  height: 100%;
+  padding: 0.9rem 1rem;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 0.5rem;
+}
+
+.project-card:hover {
+  border-color: rgba(127, 127, 127, 0.7);
+}
+
+.project-card--active {
+  border-color: #2f6feb;
+}
+
+.project-card:focus-within {
+  outline: 2px solid #2f6feb;
+  outline-offset: 2px;
+}
+
+.project-card__title {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.project-card__link {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* The stretched-link pattern: one real anchor covers the whole card, so "click anywhere
+   on the card" needs no click handler on a div and no ARIA to hand-roll. */
+.project-card__link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 0.5rem;
+}
+
+.project-card__description {
+  /* Two lines on a card; the full blurb belongs on the project page. */
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  font-size: 0.9rem;
+}
+
+/* New-project dialog */
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.modal {
+  width: min(28rem, 100%);
+  padding: 1.25rem;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 0.75rem;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+}
+
+.modal__heading {
+  margin: 0 0 1rem;
+  font-size: 1.15rem;
+}
+
+.modal__form,
+.modal__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.modal__form {
+  gap: 0.9rem;
+}
+
+.modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  justify-content: flex-end;
+}
+
+/* Project workspace (`/project/:projectId`) — outline left, editor right, 30/70. */
+
+/* A writing surface cannot live in the 40rem reading column. `:has()` widens the shell for
+   this route only, instead of stretching every page in the app. */
+.app-shell:has(.workspace) {
+  max-width: 72rem;
+}
+
+.workspace {
+  display: grid;
+  /* 3fr : 7fr is exactly 30% / 70%, and `minmax(0, …)` lets a long title wrap instead of
+     pushing the columns wider than the viewport. */
+  grid-template-columns: minmax(0, 3fr) minmax(0, 7fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+/* Loading, error and "project not found" have no columns to lay out. */
+.workspace--message {
+  display: block;
+}
+
+.workspace__error {
+  color: #c0392b;
+}
+
+.workspace__sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-height: 60vh;
+  padding-right: 1.25rem;
+  border-right: 1px solid rgba(127, 127, 127, 0.35);
+}
+
+/* One column on a phone: the outline above the editor reads better than two 45%-wide
+   slivers. */
+@media (max-width: 48rem) {
+  .workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .workspace__sidebar {
+    min-height: 0;
+    padding-right: 0;
+    padding-bottom: 1rem;
+    border-right: 0;
+    border-bottom: 1px solid rgba(127, 127, 127, 0.35);
+  }
+}
+
+.workspace__book {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.workspace__back {
+  font-size: 0.85rem;
+}
+
+.workspace__book-title {
+  margin: 0;
+  font-size: 1.25rem;
+  overflow-wrap: anywhere;
+}
+
+.workspace__sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.workspace__sidebar-header h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.outline__chapters {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.outline__chapter-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.outline__chapter-title {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.outline__chapter-header button,
+.workspace__sidebar-header button {
+  flex: none;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid rgba(127, 127, 127, 0.45);
+  border-radius: 0.35rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.outline__scenes {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  margin: 0.4rem 0 0;
+  padding-left: 0.75rem;
+  border-left: 1px solid rgba(127, 127, 127, 0.25);
+  list-style: none;
+}
+
+/* The row carries the hover and the active tint so the number beside the title is part of
+   the same target, while the button keeps a plain accessible name. */
+.outline__scene-row {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  border-radius: 0.35rem;
+}
+
+.outline__scene-row:hover {
+  background: rgba(127, 127, 127, 0.14);
+}
+
+.outline__scene-row--active {
+  background: rgba(47, 111, 235, 0.14);
+  font-weight: 600;
+}
+
+.outline__scene {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.3rem 0.45rem;
+  border: 0;
+  border-radius: 0.35rem;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.outline__scene-words {
+  flex: none;
+  padding-right: 0.45rem;
+  font-size: 0.8rem;
+  opacity: 0.65;
+}
+
+.outline__empty {
+  margin: 0;
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+
+.workspace__editor {
+  min-height: 60vh;
+  padding: 1.25rem 1.5rem;
+  border: 1px solid rgba(127, 127, 127, 0.35);
+  border-radius: 0.5rem;
+}
+
+.workspace__editor-placeholder {
+  margin: 0 0 0.5rem;
+  font-family: Georgia, 'Iowan Old Style', serif;
+  font-size: 1.15rem;
+}
+
+.workspace__editor-note,
+.workspace__editor-empty {
+  margin: 0;
+  font-size: 0.9rem;
+  opacity: 0.75;
+}
+
+
