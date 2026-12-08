@@ -106,6 +106,20 @@ describe('createScene', () => {
     expect([first.order, second.order, elsewhere.order]).toEqual([0, 1, 0])
   })
 
+  it('starts with an empty reasoning log, and keeps the one an importer supplies', async () => {
+    const { projectId, chapterId } = await seedChapter()
+
+    expect((await createScene({ projectId, chapterId }, database)).reasoningLog).toEqual([])
+
+    const imported = await createScene(
+      { projectId, chapterId, reasoningLog: ['  weighed the light\n', '   '] },
+      database,
+    )
+    // A whitespace-only trace is worth nothing and is dropped; the ones kept are stored
+    // untrimmed, because their own line breaks are what makes them readable.
+    expect(imported.reasoningLog).toEqual(['  weighed the light\n'])
+  })
+
   it('honours an explicit order for an importer', async () => {
     const { projectId, chapterId } = await seedChapter()
 
@@ -202,6 +216,52 @@ describe('updateScene', () => {
     )
 
     expect(updated).toMatchObject({ title: 'Draft', content: 'one two', order: 3, wordCount: 2 })
+  })
+
+  it('saves reasoning traces, and survives the autosave that follows', async () => {
+    const { projectId, chapterId } = await seedChapter()
+    const scene = await createScene({ projectId, chapterId, content: 'one' }, database)
+
+    const saved = await updateScene(
+      scene.id,
+      { reasoningLog: ['Weigh the light first.'] },
+      database,
+    )
+    expect(saved?.reasoningLog).toEqual(['Weigh the light first.'])
+
+    // The editor autosaves `content` only — a typed sentence must not wipe the kept trace.
+    const typed = await updateScene(scene.id, { content: 'one two' }, database)
+    expect(typed).toMatchObject({ content: 'one two', reasoningLog: ['Weigh the light first.'] })
+    expect((await getScene(scene.id, database))?.reasoningLog).toEqual(['Weigh the light first.'])
+  })
+
+  it('replaces the log a patch names, and drops anything that is not a trace', async () => {
+    const { projectId, chapterId } = await seedChapter()
+    const scene = await createScene(
+      { projectId, chapterId, reasoningLog: ['First.'] },
+      database,
+    )
+
+    // A forged patch past the type: numbers and blanks never reach the stored row.
+    const updated = await updateScene(
+      scene.id,
+      { reasoningLog: ['Second.', 7 as never, '  '] },
+      database,
+    )
+
+    expect(updated?.reasoningLog).toEqual(['Second.'])
+  })
+
+  it('reads a row written before the log existed as an empty log', async () => {
+    const { projectId, chapterId } = await seedChapter()
+    const scene = await createScene({ projectId, chapterId }, database)
+    // What an install from before Phase 3 holds: the field is simply absent.
+    const { reasoningLog: _absent, ...legacy } = scene
+    await database.scenes.put(legacy as typeof scene)
+
+    const updated = await updateScene(scene.id, { title: 'The crossing' }, database)
+
+    expect(updated).toMatchObject({ title: 'The crossing', reasoningLog: [] })
   })
 
   it('rejects a fractional word count and leaves the row untouched', async () => {

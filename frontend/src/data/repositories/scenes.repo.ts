@@ -14,6 +14,11 @@
  *    counter, an editor that knows a "word" is not a whitespace run.
  *  - The count is never required from a caller and never parsed out of the DOM: the
  *    outline and the session statistics read it for a whole book without loading bodies.
+ *
+ * A scene also carries `reasoningLog` — the traces the writer chose to keep from
+ * `deepseek-v4-pro` runs. It is plain, unindexed data: {@link normalizeReasoningLog} is the
+ * only rule it has, and it exists so that a row written before the field existed reads as
+ * `[]` instead of `undefined` (see {@link updateScene}).
  */
 import Dexie from 'dexie'
 
@@ -37,6 +42,8 @@ export interface NewSceneInput {
   chapterId: string
   title?: string
   content?: string
+  /** Tracing carried over by an importer. Omitted means "this scene has no kept traces". */
+  reasoningLog?: string[]
   /** Omit to append. Supplied when an importer must reproduce an existing order. */
   order?: number
 }
@@ -48,7 +55,9 @@ export interface NewSceneInput {
  * chapters changes what the prompt assembler sends, so it is an explicit move operation,
  * not a side effect of a text patch.
  */
-export type ScenePatch = Partial<Pick<Scene, 'title' | 'content' | 'order' | 'wordCount'>>
+export type ScenePatch = Partial<
+  Pick<Scene, 'title' | 'content' | 'order' | 'wordCount' | 'reasoningLog'>
+>
 
 /**
  * Whitespace-delimited word count.
@@ -61,6 +70,25 @@ export type ScenePatch = Partial<Pick<Scene, 'title' | 'content' | 'order' | 'wo
 export function countWords(content: string): number {
   const trimmed = content.trim()
   return trimmed === '' ? 0 : trimmed.split(/\s+/).length
+}
+
+/**
+ * Coerces a stored or incoming reasoning log into `string[]`.
+ *
+ * Three jobs, all of them about never trusting the value:
+ *
+ *  - **Rows written before the field existed** read as `[]`. The field is unindexed, so Dexie
+ *    never had to know about it and no schema version bump was needed — but every `Scene` put
+ *    back on disk by {@link updateScene} must carry an array, or the next reader has to defend
+ *    against `undefined` instead.
+ *  - **A patch forged past the type** cannot put a non-string into the log, and an entry that
+ *    is only whitespace is dropped: a stream that emitted nothing has nothing worth keeping.
+ *  - **Order is preserved** and entries are stored untrimmed, because a trace's leading
+ *    indentation and blank lines are part of how it reads.
+ */
+export function normalizeReasoningLog(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return value.filter((entry): entry is string => typeof entry === 'string' && entry.trim() !== '')
 }
 
 /** The next free position inside a chapter — `max(order) + 1`, or `0` for the first scene. */
@@ -110,6 +138,7 @@ export async function createScene(
       content,
       order,
       wordCount: countWords(content),
+      reasoningLog: normalizeReasoningLog(input.reasoningLog),
       updatedAt: Date.now(),
     }
 
@@ -136,7 +165,9 @@ export async function getScene(
  * `updatedAt` is re-stamped on every successful patch, including a title-only one, so
  * "recently edited" honestly means "touched". A blank title keeps the existing one.
  * `wordCount` is recalculated only when `content` changed; an explicit `wordCount` in the
- * patch always wins (see the module comment).
+ * patch always wins (see the module comment). `reasoningLog` is carried over unchanged when
+ * the patch does not mention it — that is what keeps an autosaved sentence from wiping the
+ * traces the writer chose to keep.
  *
  * The record is rebuilt field by field so a patch forged past the type cannot re-home the
  * scene by rewriting `projectId` or `chapterId` — see `updateProject()`.
@@ -173,6 +204,10 @@ export async function updateScene(
       content,
       order: changes.order === undefined ? existing.order : normalizeOrder(changes.order),
       wordCount,
+      reasoningLog:
+        changes.reasoningLog === undefined
+          ? normalizeReasoningLog(existing.reasoningLog)
+          : normalizeReasoningLog(changes.reasoningLog),
       updatedAt: Date.now(),
     }
 

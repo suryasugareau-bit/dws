@@ -233,6 +233,7 @@ repositories and their tests, not by a parser.
 | `content` | `string` | stored **verbatim** — never trimmed, never normalised (§3.2 rule 5) |
 | `order` | `number` | finite, `≥ 0`; same rules as `Chapter.order` |
 | `wordCount` | `number` | non-negative integer, cached by the repository (§3.3) |
+| `reasoningLog` | `string[]` | traces the writer kept, oldest first; never indexed; `[]` when there are none (§3.4) |
 | `updatedAt` | `number` | epoch ms; re-stamped on every content *or* metadata change |
 
 **`CompendiumEntry` → `compendium`** — key `id`; indexes `projectId`, `type`, `[projectId+name]`
@@ -276,6 +277,11 @@ compendium UI.
 7. **A blank title becomes a placeholder**, never an empty string: `Untitled project`,
    `Untitled chapter`, `Untitled scene` (exported as `UNTITLED_*_TITLE`). A blank `description` or
    `summary` stays blank — those fields are *allowed* to be empty.
+8. **`Scene.reasoningLog` is an array of kept traces**, oldest first, appended by the AI output
+   pane's "Save reasoning". It is *not* indexed — nothing ever queries across scenes for one — and
+   it is stored untrimmed, because a trace's own line breaks are what make it readable. A row
+   written before the field existed reads as `[]` (`normalizeReasoningLog()` in §3.4), which is why
+   adding the field needed no schema version bump.
 
 ### 3.3 The word count
 
@@ -306,7 +312,7 @@ of §4.3. App code passes nothing.
 | --- | --- |
 | `createProject({ title?, description? })` | Stamps a UUID and both timestamps; returns the stored record. |
 | `createChapter({ projectId, title?, summary?, order? })` | Appends at `max(order) + 1` when `order` is omitted; the lookup and the insert share one transaction, so two tabs get 4 and 5 rather than two rows at 4. Throws `TypeError` on a blank `projectId`. |
-| `createScene({ projectId, chapterId, title?, content?, order? })` | Same append rule per chapter; `wordCount` computed from `content`; `content` stored verbatim. Throws `TypeError` on a blank `projectId` or `chapterId`. |
+| `createScene({ projectId, chapterId, title?, content?, order?, reasoningLog? })` | Same append rule per chapter; `wordCount` computed from `content`; `content` stored verbatim; `reasoningLog` normalized by `normalizeReasoningLog()`. Throws `TypeError` on a blank `projectId` or `chapterId`. |
 | `getProject(id)` / `getChapter(id)` / `getScene(id)` | The record, or `null` for an unknown **or blank** id; a padded id is trimmed first. |
 | `updateProject(id, patch)` / `updateChapter(id, patch)` / `updateScene(id, patch)` | Merges the patch, re-stamps `updatedAt` where the record has one, returns the stored record or `null`. A blank `title` in a patch keeps the old one (a blank title is not a rename); an explicit `undefined` means "leave this field alone". |
 | `deleteProject(id)` | Deletes the book **and**, in one transaction, its chapters, its scenes, its compendium entries and its `projectAiSettings` row (scenes first, so a half-applied delete cannot leave a scene whose chapter is gone). |
@@ -317,6 +323,7 @@ of §4.3. App code passes nothing.
 | `listScenesByChapter(chapterId)` | That chapter's scenes, in reading order (`[chapterId+order]`). |
 | `listScenesByProject(projectId)` | The whole book in one read via `projectId`, ordered by `(chapterId, order, id)` — deterministic, so an outline can rely on it. |
 | `countWords(content)` | The word count of §3.3, exported so the editor and the repository can never disagree. |
+| `normalizeReasoningLog(value)` | Coerces a stored or incoming trace list into `string[]`: a missing field becomes `[]`, non-strings and whitespace-only entries are dropped, order is preserved. Every `Scene` put back on disk passes through it, so an autosaved sentence can never wipe a kept trace. |
 | `UNTITLED_PROJECT_TITLE` / `UNTITLED_CHAPTER_TITLE` / `UNTITLED_SCENE_TITLE` | The placeholders (`'Untitled project'`, …), exported so neither a test nor a surface retypes the string. |
 
 The input and patch shapes are exported types (`NewProjectInput`, `NewChapterInput`,

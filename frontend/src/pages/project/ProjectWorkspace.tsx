@@ -1,13 +1,18 @@
 /**
- * `/project/:projectId` — the writing surface: chapter outline on the left, the open scene
- * on the right (30% / 70%).
+ * `/project/:projectId` — the writing surface: chapter outline on the left, the open scene and the
+ * AI column on the right.
  *
- * ## What is real here, and what is not
+ * ## The three panes
  *
- * Real: the outline is read from the database, chapters and scenes are created through
- * their repositories, and the selection is recorded in `useAppStore`. Not real yet: the
- * editor itself. The right-hand pane names the open scene and stops, because the text
- * editor, autosave and the AI actions are Phase 3.
+ * `<SceneProseEditor>` in the main area is the page: the prose, its autosave and its word count.
+ * The right-hand column holds the assistant — the reasoning pane, the answer and the action bar
+ * that asks for one, in that order, so the prompt sits where a chat's input sits. Everything in
+ * that column reads the same `useAiStore`, which is what makes the trace and the answer stream in
+ * step without any of them passing text to another.
+ *
+ * The assistant column only exists once a scene is open. Every action in it lands somewhere —
+ * "Insert at cursor" needs a caret, "Save reasoning" needs a row — and a panel of buttons that
+ * can only report "no scene" is worse than no panel.
  *
  * ## Three reads, one subscription
  *
@@ -34,9 +39,16 @@
  * a state the editor cannot use.
  */
 import { useLiveQuery } from 'dexie-react-hooks'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 
+import { ReasoningPanel } from '@/components/reasoning-panel/ReasoningPanel'
+import { AiActionBar } from '@/components/scene-editor/AiActionBar'
+import { AiOutputPane } from '@/components/scene-editor/AiOutputPane'
+import {
+  SceneProseEditor,
+  type SceneProseEditorHandle,
+} from '@/components/scene-editor/SceneProseEditor'
 import { createChapter, listChaptersByProject } from '@/data/repositories/chapters.repo'
 import { getProject } from '@/data/repositories/projects.repo'
 import { createScene, listScenesByProject } from '@/data/repositories/scenes.repo'
@@ -111,6 +123,9 @@ export function ProjectWorkspace() {
   const setActiveScene = useAppStore((state) => state.setActiveScene)
 
   const [prompt, setPrompt] = useState<PromptRequest | null>(null)
+  // The bridge between the AI column and the prose: "Insert at cursor" goes through this ref, so
+  // the pane never has to know how the editor stores or autosaves its text.
+  const editorRef = useRef<SceneProseEditorHandle>(null)
 
   // The URL decides which book is open. `getState()` keeps the effect from subscribing to
   // the whole store; the guard makes a re-render or a double mount a no-op rather than a
@@ -286,19 +301,26 @@ export function ProjectWorkspace() {
         )}
       </aside>
 
-      <section className="workspace__editor" aria-label="Editor">
-        {activeScene === null ? (
-          <p className="workspace__editor-empty">
-            Select a scene from the outline to start writing.
-          </p>
-        ) : (
-          <>
-            <p className="workspace__editor-placeholder">{`Editor for: ${activeScene.title}`}</p>
-            <p className="workspace__editor-note">
-              The text editor arrives in Phase 3. Autosave, the word count and the AI actions
-              will all hang off this pane.
+      <section className="workspace__stage">
+        <section className="workspace__editor" aria-label="Editor">
+          {activeScene === null ? (
+            <p className="workspace__editor-empty">
+              Select a scene from the outline to start writing.
             </p>
-          </>
+          ) : (
+            // Keyed internally by scene id: opening another scene is another editor, with its own
+            // autosave baseline.
+            <SceneProseEditor ref={editorRef} />
+          )}
+        </section>
+
+        {/* No scene, no assistant: every action in this column needs an open row to land in. */}
+        {activeScene === null ? null : (
+          <aside className="workspace__ai" aria-label="AI assistant">
+            <ReasoningPanel />
+            <AiOutputPane editorRef={editorRef} />
+            <AiActionBar />
+          </aside>
         )}
       </section>
 

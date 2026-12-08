@@ -438,9 +438,91 @@ models a path, and a scene with no chapter is a state the editor cannot use. "+ 
 `pages/project/PromptDialog.tsx`, a one-field dialog rather than `window.prompt()`: `prompt` is
 unimplemented in jsdom, blocked in embedded contexts, and cannot show why a save failed, whereas this
 dialog refuses a whitespace-only title, keeps the typed text on a rejected write and closes only when
-the promise resolves. The scene a writer just created is selected, so the Phase 3 editor opens on it.
-The right-hand pane names the open scene ("Editor for: …") and stops — the text editor, autosave and
-the AI actions are Phase 3.
+the promise resolves. The scene a writer just created is selected, so the editor opens on it.
+
+**The writing surface (Phase 3):** `components/scene-editor/SceneProseEditor.tsx` is the prose. The
+`scenes` row is the record of truth; the component holds a **local copy** of `content` seeded once
+on mount and never re-seeded — a live query fires on every autosave write, and copying the row back
+into the `<textarea>` would fight the writer for the caret. `hooks/useAutosave.ts` hands the text to
+`updateScene(id, { content, wordCount: countWords(next) })` 800 ms after the last keystroke and
+flushes on unmount, so switching scenes cannot lose a half-typed sentence; the body is keyed by
+scene id, which makes "another scene was opened" a remount (fresh baseline, fresh flush) instead of
+an effect racing to reset state. `wordCount` is passed explicitly *and* derived by the repository, so
+one counting rule (`countWords`) owns both the number in the outline and the number under the
+textarea. The save indicator is a `role="status"` that is empty while there is nothing to say and
+drops back to `idle` on every keystroke, so it never claims "Saved ✓" over text that has changed
+since the write. A `forwardRef` handle exposes `insertAtCursor(text)`: the caret is read from the
+DOM (never from a captured render), the text is spliced with a functional update, and the caret is
+restored in a layout effect because a controlled `<textarea>` otherwise jumps to the end after every
+re-render.
+
+**The AI column (Phase 3):** `store/useAiStore.ts` is the single owner of a stream — `status`
+(`idle | streaming | error`), the two buffers, `usage`, the raw `error` and the live
+`abortController`. Two buffers, never one: `reasoningBuffer` and `contentBuffer` are filled by
+separate callbacks, and folding them into one string would destroy the distinction the panes need.
+Nothing is persisted (`DATA_MODEL.md` §1): a stream belongs to the request that is running, and a
+reload starting from `idle` is correct, not a lost draft. `'idle'` doubles as "finished" — the
+answer *is* the result, so there is no `'done'` flag — and a failed run keeps its partial buffers,
+because text that already arrived is still the writer's. `components/scene-editor/AiActionBar.tsx`
+is the only caller of `client.stream()` in the app: it reads the saved provider config once per
+mount, defaults the per-request model to `deepseek-flash`, disables Send while a request is open, on
+whitespace, or without a key, and renders Abort only while streaming. **Every callback is guarded by
+controller identity** (`useAiStore.getState().abortController === controller`), because
+`abortStream()` / `setDone()` / `setError()` / `reset()` all drop the controller: a token from a
+cancelled stream can therefore never be appended to a new one's buffers. An abort is a decision, not
+a failure — the client resolves the partial result and no error surfaces.
+
+Two details of that abort path are worth naming, because both are easy to regress. `abortStream()`
+calls `abortController.abort()` **first** and then performs a *partial* write — `status: 'idle'`,
+`error: null`, controller dropped — leaving `model`, both buffers and `usage` untouched: stopping a
+request must not unsay what the model already said. And the bar's `catch` treats a thrown
+`DeepSeekAbortError` (or an already-aborted signal) as a stop rather than a failure, since an abort
+can race the first write before any callback has run; a genuine setup failure still reaches
+`setError()` and shows the red line.
+
+**The bar also tells the writer two things instead of doing them quietly.** `ai/types.ts` owns one
+capability table (`supportsSamplingParams` / `ignoresSamplingParams`) rather than a
+`=== 'deepseek-v4-pro'` check sprinkled through the UI: the reasoning tier spends a thinking budget
+before it answers and the API ignores `temperature` / `top_p` for it, so choosing it renders a badge
+— "Reasoner ignores temperature/top_p." — wired to the dropdown with `aria-describedby`, because a
+knob the model cannot hear is worth a sentence next to the knob. And switching models *mid-stream*
+asks first (`components/ui/ConfirmDialog.tsx`): the dropdown is controlled, so the pending choice
+lives in local state and the running model stays selected until the writer answers; confirming aborts
+the run and then applies the choice, cancelling leaves the stream untouched. `ConfirmDialog` is the
+third dialog in the app and the shared shell those copies earned — it reuses the existing `.modal`
+markup, mounts only while open, cancels on Escape and on a backdrop click, and focuses **Cancel**,
+the safe answer for every caller it exists for (a focus trap on all three dialogs is still on the
+backlog).
+
+`components/reasoning-panel/ReasoningPanel.tsx` shows the trace as it arrives and hides itself when
+there is nothing honest to show: the rule (`reasoning-visibility.ts`, tested without a DOM) is
+"`deepseek-v4-pro` always" — its pane exists before the first token, because an empty pane is the
+answer to "is it thinking yet?" — and "`deepseek-flash` only when a trace exists and the run is
+streaming or finished", since flash reasons only when thinking is switched on. It is collapsible
+(local state, not a store field) and follows the newest token **only while the writer is already at
+the bottom**, so scrolling up to re-read a sentence is not undone by the next delta.
+`components/scene-editor/AiOutputPane.tsx` sets the answer in the same serif as the prose, in black,
+and offers the three things a writer does with it: **Copy**, **Insert at cursor** (through the
+editor's handle, so the pane never touches the prose's state and autosave keeps working) and **Save
+reasoning**, which appends the trace to the open scene's `reasoningLog` through
+`updateScene(sceneId, { reasoningLog: [...] })`. `ProjectWorkspace` arranges the three panes in
+`.workspace__stage` — prose taking the room, the assistant in a 16–20rem column that stacks under
+the prose below 64rem — and renders the column only once a scene is open, because every action in it
+needs an open row to land in.
+
+**Styling: no framework, one stylesheet, tokens at the top.** Tailwind is not a dependency and is not
+going to become one for a three-pane writing app (`package.json` has no CSS toolchain, and
+`.clinerules` keeps the stack deliberately thin), so the UI is plain CSS in `src/index.css` under BEM
+class names — the same convention the Phase 1 and Phase 2 screens already follow, which is why the
+new panes did not introduce a second styling system. `:root` now declares the palette and the three
+families as custom properties (`--paper`, `--surface`, `--ink`, `--ink-muted`, `--line`, `--accent`,
+`--warn-*`) so a future dark theme is one block of overrides instead of an edit in 900 lines.
+`color-scheme: light` is forced on purpose: the app *is* a light theme, and leaving it `light dark`
+let the UA paint the model dropdown and the prompt box dark against a white page. The type split is
+the product decision — `--font-prose` (serif) for the prose, an AI answer and the prompt box;
+`--font-ui` (sans) for chrome; `--font-trace` (monospace) for the reasoning log, which is machine
+data the writer reads rather than prose they keep. Colour carries meaning and nothing else: amber for
+the "the model cannot hear this knob" badge, one accent for focus and for Send, red only for errors.
 
 The settings screen is four layers, so no layer can do another's job. `provider-config.types.ts`
 holds `ProviderConfigSchema` (Zod) — `apiKey`, `baseUrl`, `model`, `temperature`, `maxTokens` — with
@@ -471,7 +553,8 @@ reports latency, the answering model and `cost.totalUsd` (so the estimate in `co
 against a real bill). Failures render the typed error's `name` + `message`, which never contain the key.
 
 **Persistence & the data model (Step 1.12):** `frontend/src/data/db.ts` declares the one IndexedDB
-database — `dws`, `DATABASE_VERSION = 1`, store `projectAiSettings` keyed by `projectId` — through a
+database — `dws`, `DATABASE_VERSION = 2` (`projectAiSettings` from v1 plus the four Phase 2 manuscript
+stores, see `DATA_MODEL.md` §3) — through a
 `createDwsDatabase(name)` factory: production imports the single `db` instance, every data test builds
 its own isolated one, which is why the table is a typed `Dexie & { … }` alias rather than a
 subclass. `frontend/src/data/project-ai-settings.ts` owns the record contract and its accessors.

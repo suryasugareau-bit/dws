@@ -118,6 +118,21 @@ export interface Scene {
    * session statistics need totals for a whole book without loading every scene body.
    */
   wordCount: number
+  /**
+   * Reasoning traces the writer chose to keep for this scene, oldest first.
+   *
+   * `deepseek-v4-pro` streams a `reasoning_content` trace beside its answer, and the AI output
+   * pane offers "Save reasoning", which appends the finished trace here instead of letting it
+   * vanish with the buffer. An array rather than one string because a scene is usually re-asked
+   * several times and the earlier attempts are worth as much as the last one; appending rewrites
+   * the same single row either way.
+   *
+   * Not indexed: the log is read as part of its own row and never queried across scenes, so it is
+   * a plain field rather than a store. Rows written before the field existed read as `[]` —
+   * `normalizeReasoningLog()` in `scenes.repo.ts` is what makes that true, which is why adding it
+   * needed no schema version bump.
+   */
+  reasoningLog: string[]
   /** Epoch milliseconds of the last content or metadata change. Drives "recently edited". */
   updatedAt: number
 }

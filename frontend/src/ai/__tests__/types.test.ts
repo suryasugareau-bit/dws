@@ -9,6 +9,8 @@ import {
   StreamOptionsSchema,
   ThinkingConfigSchema,
   isCanonicalModelId,
+  ignoresSamplingParams,
+  supportsSamplingParams,
   toStreamOptionsPayload,
   type CanonicalModelId,
   type DeepSeekMessage,
@@ -261,6 +263,25 @@ describe('StreamOptions → stream_options mapping', () => {
     expect(body.stream_options).toEqual({ include_usage: true })
     expect(body.response_format).toEqual({ type: 'json_object' })
     expect(body.max_tokens).toBe(32)
+  })
+})
+
+describe('sampling-parameter support', () => {
+  it('records that the reasoning tier does not listen to temperature or top_p', () => {
+    expect(supportsSamplingParams('deepseek-flash')).toBe(true)
+    expect(supportsSamplingParams('deepseek-v4-pro')).toBe(false)
+  })
+
+  it('answers the negated question the AI bar asks before showing its badge', () => {
+    expect(ignoresSamplingParams('deepseek-v4-pro')).toBe(true)
+    expect(ignoresSamplingParams('deepseek-flash')).toBe(false)
+  })
+
+  it('has an entry for every canonical model, so a new tier cannot silently inherit one', () => {
+    for (const model of CANONICAL_MODEL_IDS) {
+      expect(typeof supportsSamplingParams(model)).toBe('boolean')
+      expect(ignoresSamplingParams(model)).toBe(!supportsSamplingParams(model))
+    }
   })
 })
 

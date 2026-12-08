@@ -43,6 +43,31 @@ export function isCanonicalModelId(value: unknown): value is CanonicalModelId {
   return CanonicalModelIdSchema.safeParse(value).success
 }
 
+/**
+ * Whether a model spends a thinking budget and therefore ignores the sampling knobs.
+ *
+ * `deepseek-v4-pro` thinks before it answers, and the API **ignores `temperature` and
+ * `top_p`** for the reasoning tier: both are accepted on the wire and neither changes a
+ * token. The UI has to say so, because a settings screen that silently accepts "make it
+ * more creative" for a model that cannot hear it is a lie about what the money bought.
+ *
+ * Derived from one table so a future tier is one edit, not a hunt for `=== 'deepseek-v4-pro'`.
+ */
+const SAMPLING_SUPPORT: Record<CanonicalModelId, boolean> = {
+  'deepseek-flash': true,
+  'deepseek-v4-pro': false,
+}
+
+/** `true` when `temperature` / `top_p` actually reach the model. */
+export function supportsSamplingParams(model: CanonicalModelId): boolean {
+  return SAMPLING_SUPPORT[model]
+}
+
+/** The negated question the AI bar asks, named once so the badge cannot drift from the rule. */
+export function ignoresSamplingParams(model: CanonicalModelId): boolean {
+  return !supportsSamplingParams(model)
+}
+
 /* -------------------------------------------------------------------------- *
  * 2. Messages
  * -------------------------------------------------------------------------- */

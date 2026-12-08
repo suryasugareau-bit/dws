@@ -1,7 +1,7 @@
 // Exercised against the **real** `db` (fake-indexeddb in jsdom): the point is that the live
 // query, the repositories and the store agree, which a stub would hide. Tables are cleared
 // around every test.
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
@@ -9,6 +9,7 @@ import { db } from '@/data/db'
 import { createChapter } from '@/data/repositories/chapters.repo'
 import { createProject } from '@/data/repositories/projects.repo'
 import { createScene } from '@/data/repositories/scenes.repo'
+import { useAiStore } from '@/store/useAiStore'
 import { useAppStore } from '@/store/useAppStore'
 
 import { ProjectWorkspace } from '../ProjectWorkspace'
@@ -17,6 +18,10 @@ import { ProjectWorkspace } from '../ProjectWorkspace'
  * Mounts the workspace on its own route and waits for the first `useLiveQuery` answer, so no
  * React update can land after a test's last assertion (that is what produces `act()`
  * warnings).
+ *
+ * The sentinel is the loading text rather than "no `role="status"` on screen": the editor's
+ * autosave indicator and the AI panes each keep a live region mounted once a scene is open, so an
+ * absence check would never come true.
  */
 async function renderWorkspace(projectId: string) {
   render(
@@ -28,7 +33,7 @@ async function renderWorkspace(projectId: string) {
     </MemoryRouter>,
   )
 
-  await waitFor(() => expect(screen.queryByRole('status')).toBeNull())
+  await waitFor(() => expect(screen.queryByText('Opening your book…')).toBeNull())
 }
 
 /** A two-chapter book: `Act one` → `The alley` (4 words), `Act two` → `Harbour`. */
@@ -65,6 +70,7 @@ function chapterItem(title: string) {
 }
 
 beforeEach(async () => {
+  useAiStore.getState().reset()
   await db.projects.clear()
   await db.chapters.clear()
   await db.scenes.clear()
@@ -75,6 +81,7 @@ afterEach(async () => {
   // Unmount before clearing: this file's `afterEach` runs ahead of Testing Library's
   // automatic cleanup, and a live query firing into a mounted page outside `act()` warns.
   cleanup()
+  useAiStore.getState().reset()
   await db.projects.clear()
   await db.chapters.clear()
   await db.scenes.clear()
@@ -195,7 +202,9 @@ describe('ProjectWorkspace — opening a scene', () => {
     await renderWorkspace(project.id)
 
     expect(screen.getByText('Select a scene from the outline to start writing.')).toBeInTheDocument()
-    expect(screen.queryByText(/^Editor for:/)).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /^Prose for/ })).toBeNull()
+    // No scene, no assistant: every button in that column needs an open row to land in.
+    expect(screen.queryByRole('complementary', { name: 'AI assistant' })).toBeNull()
   })
 
   it('opens the clicked scene in the store, the editor and the outline', async () => {
@@ -207,7 +216,9 @@ describe('ProjectWorkspace — opening a scene', () => {
     expect(useAppStore.getState().activeSceneId).toBe(alley.id)
     // The store models a path, so the scene's chapter is recorded with it.
     expect(useAppStore.getState().activeChapterId).toBe(actOne.id)
-    expect(screen.getByText('Editor for: The alley')).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: 'Prose for The alley' })).toHaveValue(
+      'Rain on tin roofs',
+    )
     expect(within(sidebar()).getByRole('button', { name: 'The alley' })).toHaveAttribute(
       'aria-current',
       'true',
@@ -222,10 +233,47 @@ describe('ProjectWorkspace — opening a scene', () => {
     fireEvent.click(within(sidebar()).getByRole('button', { name: 'Harbour' }))
 
     expect(useAppStore.getState().activeSceneId).toBe(harbour.id)
-    expect(screen.getByText('Editor for: Harbour')).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: 'Prose for Harbour' })).toBeInTheDocument()
     expect(within(sidebar()).getByRole('button', { name: 'The alley' })).not.toHaveAttribute(
       'aria-current',
     )
+  })
+})
+
+describe('ProjectWorkspace — the AI column', () => {
+  it('puts the prose in the main pane and the assistant beside it', async () => {
+    const { project } = await seedBook()
+
+    await renderWorkspace(project.id)
+    fireEvent.click(within(sidebar()).getByRole('button', { name: 'The alley' }))
+
+    const editor = screen.getByRole('region', { name: 'Editor' })
+    // Awaited: the editor reads its own row through a live query, so it is briefly "opening".
+    expect(
+      await within(editor).findByRole('textbox', { name: 'Prose for The alley' }),
+    ).toBeInTheDocument()
+
+    const assistant = screen.getByRole('complementary', { name: 'AI assistant' })
+    expect(within(assistant).getByLabelText('Prompt')).toBeInTheDocument()
+    expect(within(assistant).getByRole('button', { name: 'Send' })).toBeInTheDocument()
+    expect(within(assistant).getByRole('group', { name: 'AI output actions' })).toBeInTheDocument()
+    // The prose is not duplicated into the sidebar.
+    expect(within(assistant).queryByRole('textbox', { name: /^Prose for/ })).toBeNull()
+  })
+
+  it('adds the reasoning pane only while a thinking model is in use', async () => {
+    const { project } = await seedBook()
+
+    await renderWorkspace(project.id)
+    fireEvent.click(within(sidebar()).getByRole('button', { name: 'The alley' }))
+
+    const assistant = screen.getByRole('complementary', { name: 'AI assistant' })
+    expect(within(assistant).queryByRole('region', { name: 'Reasoning' })).toBeNull()
+
+    // `deepseek-flash` is the default and reasons only on request, so the pane waits for a trace;
+    // `deepseek-v4-pro` always reasons, so its pane is there before the first token.
+    act(() => useAiStore.getState().startStream('deepseek-v4-pro', new AbortController()))
+    expect(within(assistant).getByRole('region', { name: 'Reasoning' })).toBeInTheDocument()
   })
 })
 
@@ -272,7 +320,7 @@ describe('ProjectWorkspace — adding to the outline', () => {
     expect(chapterItem('Act two')).toContainElement(created)
     expect(created).toHaveAttribute('aria-current', 'true')
     // A scene the writer just made is the one they are writing in.
-    expect(await screen.findByText('Editor for: Low tide')).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: 'Prose for Low tide' })).toBeInTheDocument()
 
     const activeChapterId = useAppStore.getState().activeChapterId
     expect(activeChapterId).not.toBe(actOne.id)
